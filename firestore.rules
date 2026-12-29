@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Score valable : Défi chrono (10 questions, 150 points max chacune) ou Associer (temps en ms).
+    function okScore(board, d) {
+      return (board.matches('defi-.*')
+               && d.s >= 0 && d.s <= 1500 && d.t >= 3000 && d.t <= 3600000
+               && d.k >= d.s * 100000 && d.k < d.s * 100000 + 100000)
+          || (board.matches('assoc-.*')
+               && d.s == 0 && d.t >= 3000 && d.t <= 3600000 && d.k == 100000000 - d.t);
+    }
+
+    // Classements : lb/{jeu-chapitre}/{all ou semaine}/{joueur}
+    match /lb/{board}/{period}/{uid} {
+      allow read: if true;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && board.matches('(defi|assoc)-(crane|tronc|thor|pelv|tout)')
+        && (period == 'all' || period.matches('s20[0-9][0-9]-[0-5][0-9]'))
+        && request.resource.data.keys().hasOnly(['p', 's', 't', 'k', 'ts'])
+        && request.resource.data.keys().hasAll(['p', 's', 't', 'k', 'ts'])
+        && request.resource.data.p is string
+        && request.resource.data.p.size() >= 2
+        && request.resource.data.p.size() <= 16
+        && !request.resource.data.p.matches('.*[<>].*')
+        && request.resource.data.s is int
+        && request.resource.data.t is int
+        && request.resource.data.k is int
+        && request.resource.data.ts == request.time
+        && okScore(board, request.resource.data)
+        && (resource == null
+            || (request.resource.data.k >= resource.data.k
+                && request.time > resource.data.ts + duration.value(5, 's')));
+      allow delete: if false;
+    }
+  }
+}
